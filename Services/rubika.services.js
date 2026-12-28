@@ -104,11 +104,6 @@ function buildOrderKeypad(paymentId) {
             id: `mt_note_${paymentId}`,
             type: "Simple",
           },
-          {
-            button_text: "🔄 درخواست اصلاح رسید",
-            id: `mt_correction_${paymentId}`,
-            type: "Simple",
-          },
         ],
       },
     ],
