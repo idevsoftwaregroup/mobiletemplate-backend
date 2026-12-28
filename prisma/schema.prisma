@@ -105,6 +105,12 @@ model Order {
   id            String        @id @default(uuid())
   userId        String
   totalAmount   Decimal       @db.Decimal(18, 2)
+  customerFirstName String?
+  customerLastName  String?
+  customerPhone     String?
+  shippingAddress   String?
+  postalCode        String?
+  customerNote      String?
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
   paymentStatus PaymentStatus @default(UNPAID)
@@ -161,4 +167,42 @@ enum PaymentStatus {
   PAID
   FAILED
   REFUNDED
+}
+
+enum NotificationOutboxStatus {
+  PENDING
+  PROCESSING
+  SENT
+  FAILED
+}
+
+model NotificationOutbox {
+  id            String                   @id @default(uuid())
+  orderId       String
+  eventType     String
+  payload       Json
+  status        NotificationOutboxStatus @default(PENDING)
+  attempts      Int                      @default(0)
+  availableAt   DateTime                 @default(now())
+  lockedAt      DateTime?
+  processedAt   DateTime?
+  lastError     String?
+  createdAt     DateTime                 @default(now())
+  updatedAt     DateTime                 @updatedAt
+
+  @@index([status, availableAt])
+  @@index([orderId])
+  @@map("notification_outbox")
+}
+
+model RubikaBotSession {
+  chatId     String   @id
+  action     String
+  paymentId  String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([expiresAt])
+  @@map("rubika_bot_sessions")
 }
