@@ -137,15 +137,11 @@ async function uploadReceipt(filePath, fileName, mimeType) {
   });
   const uploadResult = await uploadResponse.json().catch(() => null);
 
-  if (!uploadResponse.ok || uploadResult?.status !== "OK") {
+  const fileId = uploadResult?.data?.file_id || uploadResult?.file_id;
+  if (!uploadResponse.ok || !fileId) {
     throw new Error(
       `Rubika receipt upload failed: ${uploadResult?.status_det || uploadResponse.status}`,
     );
-  }
-
-  const fileId = uploadResult?.data?.file_id || uploadResult?.file_id;
-  if (!fileId) {
-    throw new Error("Rubika receipt upload did not return file_id");
   }
 
   return fileId;
