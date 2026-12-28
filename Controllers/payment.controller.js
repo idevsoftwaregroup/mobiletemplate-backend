@@ -5,28 +5,38 @@ import {
 
 export const getPaymentsController = async (req, res) => {
   try {
-    const payments = await getPayments();
-
-    res.json(payments);
-  } catch (error) {
-    res.status(500).json({
-      message: error.message,
+    const admin = req.user?.role === "admin";
+    const payments = await getPayments({
+      userId: req.user.id,
+      isAdmin: admin,
     });
+
+    return res.json(payments);
+  } catch (error) {
+    console.error("GET PAYMENTS ERROR:", error);
+    return res.status(500).json({ message: "Failed to fetch payments" });
   }
 };
 
 export const updatePaymentStatusController = async (req, res) => {
   try {
-    const { id } = req.params;
+    const { status } = req.body || {};
 
-    const { status } = req.body;
+    if (!status) {
+      return res.status(400).json({ message: "Payment status is required" });
+    }
 
-    const payment = await updatePaymentStatus(id, status);
+    const payment = await updatePaymentStatus(
+      req.params.id,
+      status,
+      req.user?.id,
+    );
 
-    res.json(payment);
+    return res.json(payment);
   } catch (error) {
-    res.status(500).json({
-      message: error.message,
+    console.error("UPDATE PAYMENT STATUS ERROR:", error);
+    return res.status(400).json({
+      message: error.message || "Failed to update payment status",
     });
   }
 };
