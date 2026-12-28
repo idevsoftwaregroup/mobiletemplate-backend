@@ -86,7 +86,7 @@ async function handleAdminUpdate(update) {
 
   if (message.buttonId) {
     const match = message.buttonId.match(
-      /^mt_(approve|reject|note|correction)_([a-f0-9-]{36})$/i,
+      /^mt_(approve|reject|note)_([a-f0-9-]{36})$/i,
     );
 
     if (!match) return;
@@ -110,19 +110,15 @@ async function handleAdminUpdate(update) {
       return;
     }
 
-    const actionType = action === "note" ? "ADMIN_NOTE" : "REQUEST_CORRECTION";
-
     await beginRubikaAdminSession({
       chatId: adminChatId,
       paymentId,
-      action: actionType,
+      action: "ADMIN_NOTE",
     });
 
     await sendRubikaText(
       adminChatId,
-      actionType === "ADMIN_NOTE"
-        ? "✍️ پیام موردنظر برای مشتری را در همین گفتگو ارسال کن. پیام در حساب کاربری مشتری نمایش داده می‌شود."
-        : "🔄 علت نیاز به اصلاح رسید را بنویس. توضیحت برای مشتری در حساب کاربری‌اش نمایش داده می‌شود.",
+      "✍️ پیام موردنظر برای مشتری را در همین گفتگو ارسال کن. پیام در حساب کاربری مشتری نمایش داده می‌شود.",
     );
     return;
   }
@@ -136,7 +132,6 @@ async function handleAdminUpdate(update) {
         "برای هر سفارش جدید از دکمه‌های زیر پیام استفاده کن:",
         "• تأیید یا رد پرداخت",
         "• ارسال پیام به مشتری",
-        "• درخواست اصلاح رسید",
       ].join("\n"),
     );
     return;
@@ -159,9 +154,7 @@ async function handleAdminUpdate(update) {
   if (result.handled) {
     await sendRubikaText(
       adminChatId,
-      result.correctionRequested
-        ? "✅ درخواست اصلاح رسید ثبت شد و توضیح در حساب مشتری نمایش داده می‌شود."
-        : "✅ پیام مدیر ذخیره شد و در حساب مشتری نمایش داده می‌شود.",
+      "✅ پیام مدیر ذخیره شد و در حساب مشتری نمایش داده می‌شود.",
     );
   }
 }
