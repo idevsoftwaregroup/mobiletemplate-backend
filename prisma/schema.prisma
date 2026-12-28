@@ -167,6 +167,7 @@ enum PaymentStatus {
   PAID
   FAILED
   REFUNDED
+  NEEDS_CORRECTION
 }
 
 enum NotificationOutboxStatus {
