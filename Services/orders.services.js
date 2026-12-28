@@ -1,5 +1,23 @@
 import prisma from "../Database/prisma.js";
 
+const orderInclude = {
+  user: {
+    select: {
+      id: true,
+      firstName: true,
+      lastName: true,
+      email: true,
+      role: true,
+    },
+  },
+  items: {
+    include: {
+      product: true,
+    },
+  },
+  payments: true,
+};
+
 export const createOrder = async (data) => {
   if (!data?.userId) {
     throw new Error("User is not authenticated");
@@ -13,9 +31,7 @@ export const createOrder = async (data) => {
 
   const products = await prisma.product.findMany({
     where: {
-      id: {
-        in: productIds,
-      },
+      id: { in: productIds },
       status: "active",
     },
   });
@@ -28,12 +44,11 @@ export const createOrder = async (data) => {
 
   const orderItems = data.items.map((item) => {
     const product = productMap.get(item.productId);
+    const quantity = Number(item.quantity);
 
     if (!product) {
-      throw new Error(`Product not found: ${item.productId}`);
+      throw new Error("Product not found");
     }
-
-    const quantity = Number(item.quantity);
 
     if (!Number.isInteger(quantity) || quantity <= 0) {
       throw new Error(`Invalid quantity for product: ${product.name}`);
@@ -50,129 +65,111 @@ export const createOrder = async (data) => {
     };
   });
 
-  /*
-   * Total price is calculated on the server.
-   * Do not trust totalAmount sent from the frontend.
-   */
+  // The server calculates the total. Never trust a client-supplied total.
   const totalAmount = orderItems.reduce(
     (total, item) => total + Number(item.price) * item.quantity,
     0,
   );
 
-  const order = await prisma.$transaction(async (tx) => {
-    const createdOrder = await tx.order.create({
+  const paymentStatus = data.receiptImage ? "PENDING" : "UNPAID";
+
+  return prisma.$transaction(async (tx) => {
+    const order = await tx.order.create({
       data: {
         userId: data.userId,
         totalAmount,
         status: "PENDING",
-        paymentStatus: "UNPAID",
-
+        paymentStatus,
+        customerFirstName: data.customerFirstName || null,
+        customerLastName: data.customerLastName || null,
+        customerPhone: data.customerPhone || null,
+        shippingAddress: data.shippingAddress || null,
+        postalCode: data.postalCode || null,
+        customerNote: data.customerNote || null,
         items: {
           create: orderItems,
         },
-      },
-
-      include: {
-        user: true,
-
-        items: {
-          include: {
-            product: true,
+        payments: {
+          create: {
+            amount: totalAmount,
+            status: paymentStatus,
+            paymentMethod: "manual",
+            trackingCode: data.trackingCode || null,
+            receiptImage: data.receiptImage || null,
+            adminNote: null,
           },
         },
-
-        payments: true,
       },
+      include: orderInclude,
     });
 
-    await tx.payment.create({
+    // The outbox record is committed with the order. A temporary Rubika
+    // outage therefore cannot cause a successfully created order to lose
+    // its notification.
+    await tx.notificationOutbox.create({
       data: {
-        orderId: createdOrder.id,
-        amount: totalAmount,
-        status: "PENDING",
-        paymentMethod: "manual",
-        trackingCode: data.trackingCode,
-        adminNote: data.description,
-        receiptImage: data.receiptImage,
+        orderId: order.id,
+        eventType: "ORDER_CREATED",
+        payload: { orderId: order.id },
       },
     });
 
-    return createdOrder;
+    return order;
   });
-
-  return order;
 };
 
 export const getAllOrders = async () => {
-  return await prisma.order.findMany({
-    include: {
-      user: true,
+  return prisma.order.findMany({
+    include: orderInclude,
+    orderBy: { createdAt: "desc" },
+  });
+};
 
-      items: {
-        include: {
-          product: true,
-        },
-      },
+export const getOrdersByUserId = async (userId) => {
+  if (!userId) {
+    throw new Error("User ID is required");
+  }
 
-      payments: true,
-    },
-
-    orderBy: {
-      createdAt: "desc",
-    },
+  return prisma.order.findMany({
+    where: { userId },
+    include: orderInclude,
+    orderBy: { createdAt: "desc" },
   });
 };
 
 export const getRecentOrders = async (limit = 3) => {
-  return await prisma.order.findMany({
-    include: {
-      user: true,
-
-      items: {
-        include: {
-          product: true,
-        },
-      },
-
-      payments: true,
-    },
-
-    orderBy: {
-      createdAt: "desc",
-    },
-
-    take: limit,
+  return prisma.order.findMany({
+    include: orderInclude,
+    orderBy: { createdAt: "desc" },
+    take: Math.min(Math.max(Number(limit) || 3, 1), 100),
   });
 };
 
 export const getOrderById = async (id) => {
-  return await prisma.order.findUnique({
-    where: {
-      id,
-    },
-
-    include: {
-      user: true,
-
-      items: {
-        include: {
-          product: true,
-        },
-      },
-
-      payments: true,
-    },
+  return prisma.order.findUnique({
+    where: { id },
+    include: orderInclude,
   });
 };
 
 export const updateOrderStatus = async (id, status) => {
-  return await prisma.order.update({
-    where: {
-      id,
-    },
+  const allowedStatuses = [
+    "PENDING",
+    "CONFIRMED",
+    "PROCESSING",
+    "SHIPPED",
+    "DELIVERED",
+    "CANCELLED",
+  ];
 
-    data: {
-      status: status.toUpperCase(),
-    },
+  const normalizedStatus = String(status || "").toUpperCase();
+
+  if (!allowedStatuses.includes(normalizedStatus)) {
+    throw new Error("Invalid order status");
+  }
+
+  return prisma.order.update({
+    where: { id },
+    data: { status: normalizedStatus },
   });
 };
