@@ -30,6 +30,12 @@ export const createOrderController = async (req, res) => {
       });
     }
 
+    if (!req.file) {
+      return res.status(400).json({
+        message: "Payment receipt image is required",
+      });
+    }
+
     const order = await createOrder({
       userId,
       items,
