@@ -12,6 +12,7 @@ dist
 manage
 dist-ssr
 *.local
+.rubika/
 
 # Editor directories and files
 .vscode/*
@@ -24,6 +25,7 @@ dist-ssr
 *.sln
 *.sw?
 
-# so other files :
+# Environment files
 .env
-.env.local
+.env.*
+!.env.example
