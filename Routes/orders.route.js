@@ -12,78 +12,47 @@ import {
   getRecentOrdersController,
 } from "../Controllers/orders.controller.js";
 
-import { authenticate } from "../Middleware/auth.middleware.js";
+import { authenticate, authorize } from "../Middleware/auth.middleware.js";
 
 const router = express.Router();
 
-/* =========================================
-   RECEIPT UPLOAD
-========================================= */
-
 const uploadDirectory = path.join(process.cwd(), "uploads", "receipts");
-
-fs.mkdirSync(uploadDirectory, {
-  recursive: true,
-});
+fs.mkdirSync(uploadDirectory, { recursive: true });
 
 const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => {
-    cb(null, uploadDirectory);
-  },
-
+  destination: (_req, _file, cb) => cb(null, uploadDirectory),
   filename: (_req, file, cb) => {
     const extension = path.extname(file.originalname).toLowerCase();
-
     cb(null, `${crypto.randomUUID()}${extension}`);
   },
 });
 
 const upload = multer({
   storage,
-
-  limits: {
-    fileSize: 5 * 1024 * 1024,
-  },
-
+  limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     const allowedTypes = ["image/jpeg", "image/png"];
-
     if (!allowedTypes.includes(file.mimetype)) {
       return cb(new Error("Only JPEG and PNG images are allowed"));
     }
-
     cb(null, true);
   },
 });
 
-/* =========================================
-   CREATE ORDER
-========================================= */
-
+// Customer and admin order APIs require a valid access token.
 router.post("/", authenticate, upload.single("receipt"), createOrderController);
 
-/* =========================================
-   GET RECENT ORDERS
-========================================= */
+// Admin-only reporting endpoint.
+router.get("/recent", authenticate, authorize("admin"), getRecentOrdersController);
 
-router.get("/recent", getRecentOrdersController);
-
-/* =========================================
-   GET ALL ORDERS
-========================================= */
-
-router.get("/", getOrdersController);
-
-/* =========================================
-   GET ORDER BY ID
-========================================= */
-
-router.get("/:id", getOrderByIdController);
-
-/* =========================================
-   UPDATE ORDER STATUS
-========================================= */
-
-router.patch("/:id/status", updateOrderStatusController);
+// Customers receive only their own orders; admins receive all orders.
+router.get("/", authenticate, getOrdersController);
+router.get("/:id", authenticate, getOrderByIdController);
+router.patch(
+  "/:id/status",
+  authenticate,
+  authorize("admin"),
+  updateOrderStatusController,
+);
 
 export default router;
