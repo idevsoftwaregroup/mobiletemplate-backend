@@ -33,8 +33,8 @@ async function readOffset() {
     const data = JSON.parse(raw);
     return typeof data.offsetId === "string" ? data.offsetId : "";
   } catch (error) {
-    if (error.code === "ENOENT") return "";
-    throw error;
+    console.warn("Could not read Rubika polling offset; starting without a cursor:", error.message);
+    return "";
   }
 }
 
@@ -328,8 +328,14 @@ export async function startRubikaWorker() {
     return;
   }
 
-  // Validate credentials before starting both background loops.
-  await rubikaRequest("getMe");
+  // Validate credentials, but do not prevent the retry loops from starting
+  // when Rubika is temporarily unavailable during local backend startup.
+  try {
+    await rubikaRequest("getMe");
+    console.log("Rubika bot credentials validated.");
+  } catch (error) {
+    console.error("Rubika is temporarily unavailable; background loops will retry:", error.message);
+  }
 
   void pollRubikaUpdates();
   void runOutboxWorker();
