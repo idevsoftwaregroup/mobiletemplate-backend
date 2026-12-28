@@ -33,7 +33,12 @@ export const getPayments = async ({ userId, isAdmin = false } = {}) => {
   });
 };
 
-export const updatePaymentStatus = async (id, status, reviewedBy) => {
+export const updatePaymentStatus = async (
+  id,
+  status,
+  reviewedBy,
+  adminNote,
+) => {
   const allowedStatuses = [
     "UNPAID",
     "PENDING",
@@ -42,16 +47,21 @@ export const updatePaymentStatus = async (id, status, reviewedBy) => {
     "REFUNDED",
     "NEEDS_CORRECTION",
   ];
+
   const normalizedStatus = String(status || "").toUpperCase();
 
   if (!allowedStatuses.includes(normalizedStatus)) {
     throw new Error("Invalid payment status");
   }
 
+  if (adminNote !== undefined && (typeof adminNote !== "string" || adminNote.length > 2000)) {
+    throw new Error("Admin note must be a string of 2000 characters or fewer");
+  }
+
   return prisma.$transaction(async (tx) => {
     const payment = await tx.payment.findUnique({
       where: { id },
-      include: { order: true },
+      select: { id: true, orderId: true },
     });
 
     if (!payment) {
@@ -64,6 +74,7 @@ export const updatePaymentStatus = async (id, status, reviewedBy) => {
         status: normalizedStatus,
         reviewedAt: new Date(),
         reviewedBy: reviewedBy || null,
+        ...(adminNote !== undefined ? { adminNote: adminNote.trim() || null } : {}),
       },
     });
 
