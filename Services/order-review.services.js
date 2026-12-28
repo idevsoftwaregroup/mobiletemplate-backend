@@ -9,7 +9,7 @@ const REVIEWABLE_PAYMENT_STATUSES = [
 const SESSION_TTL_MS = 20 * 60 * 1000;
 
 export async function beginRubikaAdminSession({ chatId, paymentId, action }) {
-  if (!chatId || !paymentId || !["ADMIN_NOTE", "REQUEST_CORRECTION"].includes(action)) {
+  if (!chatId || !paymentId || action !== "ADMIN_NOTE") {
     throw new Error("Invalid Rubika admin session");
   }
 
@@ -75,34 +75,14 @@ export async function completeRubikaAdminSession({
       throw new Error("Payment not found");
     }
 
-    const isCorrection = session.action === "REQUEST_CORRECTION";
-
-    if (
-      isCorrection &&
-      !REVIEWABLE_PAYMENT_STATUSES.includes(payment.status)
-    ) {
-      throw new Error("This payment has already been reviewed");
-    }
-
     const updatedPayment = await tx.payment.update({
       where: { id: payment.id },
       data: {
         adminNote,
         reviewedAt: new Date(),
         reviewedBy: `rubika:${senderId}`,
-        ...(isCorrection ? { status: "NEEDS_CORRECTION" } : {}),
       },
     });
-
-    if (isCorrection) {
-      await tx.order.update({
-        where: { id: payment.orderId },
-        data: {
-          paymentStatus: "NEEDS_CORRECTION",
-          status: "PENDING",
-        },
-      });
-    }
 
     await tx.rubikaBotSession.deleteMany({
       where: { chatId },
@@ -111,7 +91,7 @@ export async function completeRubikaAdminSession({
     return updatedPayment;
   });
 
-  return { handled: true, payment: result, correctionRequested: session.action === "REQUEST_CORRECTION" };
+  return { handled: true, payment: result };
 }
 
 export async function applyRubikaPaymentDecision({
@@ -133,11 +113,15 @@ export async function applyRubikaPaymentDecision({
   return prisma.$transaction(async (tx) => {
     const payment = await tx.payment.findUnique({
       where: { id: paymentId },
-      select: { id: true, orderId: true, status: true },
+      select: { id: true, orderId: true, status: true, receiptImage: true },
     });
 
     if (!payment) {
       throw new Error("Payment not found");
+    }
+
+    if (decision === "APPROVE" && !payment.receiptImage) {
+      throw new Error("Cannot approve a payment without an uploaded receipt");
     }
 
     const updated = await tx.payment.updateMany({
