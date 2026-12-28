@@ -1,30 +1,27 @@
 import {
   createOrder,
   getAllOrders,
+  getOrdersByUserId,
   getOrderById,
   updateOrderStatus,
   getRecentOrders,
 } from "../Services/orders.services.js";
 
-// CREATE ORDER
+const isAdmin = (user) => user?.role === "admin";
+
 export const createOrderController = async (req, res) => {
   try {
-    const userId = req.user?.userId ?? req.user?.id ?? req.user?.sub;
+    const userId = req.user?.id;
 
     if (!userId) {
-      return res.status(401).json({
-        message: "Authentication required",
-      });
+      return res.status(401).json({ message: "Authentication required" });
     }
 
     let items;
-
     try {
       items = JSON.parse(req.body?.items || "[]");
     } catch {
-      return res.status(400).json({
-        message: "Invalid order items",
-      });
+      return res.status(400).json({ message: "Invalid order items" });
     }
 
     if (!Array.isArray(items) || items.length === 0) {
@@ -36,97 +33,79 @@ export const createOrderController = async (req, res) => {
     const order = await createOrder({
       userId,
       items,
-      trackingCode: req.body?.trackingCode || null,
-      description: req.body?.description || null,
+      customerFirstName: req.body?.firstName,
+      customerLastName: req.body?.lastName,
+      customerPhone: req.body?.phone,
+      shippingAddress: req.body?.address,
+      postalCode: req.body?.postalCode,
+      customerNote: req.body?.description,
+      trackingCode: req.body?.trackingCode,
       receiptImage: req.file ? `/uploads/receipts/${req.file.filename}` : null,
     });
 
     return res.status(201).json(order);
   } catch (error) {
     console.error("CREATE ORDER ERROR:", error);
-
-    return res.status(500).json({
-      message: "Failed to create order",
-      error: error.message,
+    return res.status(400).json({
+      message: error.message || "Failed to create order",
     });
   }
 };
 
-// GET ALL ORDERS
 export const getOrdersController = async (req, res) => {
   try {
-    const orders = await getAllOrders();
+    const orders = isAdmin(req.user)
+      ? await getAllOrders()
+      : await getOrdersByUserId(req.user.id);
+
     return res.json(orders);
   } catch (error) {
     console.error("GET ORDERS ERROR:", error);
-
-    return res.status(500).json({
-      message: "Failed to fetch orders",
-      error: error.message,
-    });
+    return res.status(500).json({ message: "Failed to fetch orders" });
   }
 };
 
-// GET ORDER BY ID
 export const getOrderByIdController = async (req, res) => {
   try {
     const order = await getOrderById(req.params.id);
 
-    if (!order) {
-      return res.status(404).json({
-        message: "Order not found",
-      });
+    // Return 404 for another user's order so its existence is not disclosed.
+    if (!order || (!isAdmin(req.user) && order.userId !== req.user.id)) {
+      return res.status(404).json({ message: "Order not found" });
     }
 
     return res.json(order);
   } catch (error) {
     console.error("GET ORDER ERROR:", error);
-
-    return res.status(500).json({
-      message: "Failed to fetch order",
-      error: error.message,
-    });
+    return res.status(500).json({ message: "Failed to fetch order" });
   }
 };
 
-// UPDATE ORDER STATUS
 export const updateOrderStatusController = async (req, res) => {
   try {
-    const { status } = req.body;
+    const { status } = req.body || {};
 
     if (!status) {
-      return res.status(400).json({
-        message: "Order status is required",
-      });
+      return res.status(400).json({ message: "Order status is required" });
     }
 
     const order = await updateOrderStatus(req.params.id, status);
-
     return res.json(order);
   } catch (error) {
     console.error("UPDATE ORDER STATUS ERROR:", error);
-
-    return res.status(500).json({
-      message: "Failed to update order status",
-      error: error.message,
+    return res.status(400).json({
+      message: error.message || "Failed to update order status",
     });
   }
 };
 
-// RECENT ORDERS DASHBOARD
 export const getRecentOrdersController = async (req, res) => {
   try {
     const limit = Number(req.query.limit) || 100;
-
     const orders = await getRecentOrders(limit);
-
     return res.json(orders);
   } catch (error) {
     console.error("GET RECENT ORDERS ERROR:", error);
-
-    return res.status(500).json({
-      message: "Failed to fetch recent orders",
-      error: error.message,
-    });
+    return res.status(500).json({ message: "Failed to fetch recent orders" });
   }
 };
