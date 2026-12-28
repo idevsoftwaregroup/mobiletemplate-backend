@@ -22,15 +22,14 @@ export async function rubikaRequest(method, payload = {}) {
 
   const response = await fetch(`${API_BASE_URL}/${token}/${method}`, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
     signal: AbortSignal.timeout(15000),
   });
 
   const result = await response.json().catch(() => null);
 
+  // Rubika may return HTTP 200 for API-level failures; always check status.
   if (!response.ok || !result || result.status !== "OK") {
     const detail =
       result?.status_det ||
@@ -77,7 +76,7 @@ function buildOrderMessage(order) {
     "اقلام سفارش:",
     ...(items.length ? items : ["موردی ثبت نشده"]),
     "",
-    `رسید پرداخت: ${payment?.receiptImage ? "پیوست بعد از این پیام ارسال می‌شود." : "بارگذاری نشده"}`,
+    `رسید پرداخت: ${payment?.receiptImage ? "تصویر رسید پیوست می‌شود." : "بارگذاری نشده"}`,
   ].join("\n");
 }
 
@@ -116,6 +115,47 @@ function buildOrderKeypad(paymentId) {
   };
 }
 
+async function uploadReceipt(filePath, fileName, mimeType) {
+  const fileInfo = await stat(filePath);
+  if (!fileInfo.isFile() || fileInfo.size <= 0 || fileInfo.size > 10 * 1024 * 1024) {
+    throw new Error("Receipt must be a non-empty file smaller than 10 MB");
+  }
+
+  // Step 1: ask Rubika for a temporary upload URL.
+  const uploadData = await rubikaRequest("requestSendFile", {
+    type: "Image",
+  });
+
+  if (!uploadData.upload_url) {
+    throw new Error("Rubika did not return an upload URL");
+  }
+
+  // Step 2: multipart upload to the temporary URL.
+  const buffer = await readFile(filePath);
+  const form = new FormData();
+  form.append("file", new Blob([buffer], { type: mimeType }), fileName);
+
+  const uploadResponse = await fetch(uploadData.upload_url, {
+    method: "POST",
+    body: form,
+    signal: AbortSignal.timeout(30000),
+  });
+  const uploadResult = await uploadResponse.json().catch(() => null);
+
+  if (!uploadResponse.ok || uploadResult?.status !== "OK") {
+    throw new Error(
+      `Rubika receipt upload failed: ${uploadResult?.status_det || uploadResponse.status}`,
+    );
+  }
+
+  const fileId = uploadResult?.data?.file_id || uploadResult?.file_id;
+  if (!fileId) {
+    throw new Error("Rubika receipt upload did not return file_id");
+  }
+
+  return fileId;
+}
+
 async function sendReceiptToAdmin(receiptImage, caption) {
   const { adminChatId } = getRubikaConfig();
 
@@ -131,61 +171,21 @@ async function sendReceiptToAdmin(receiptImage, caption) {
     throw new Error("Receipt path is outside the upload directory");
   }
 
-  const fileInfo = await stat(filePath);
-  if (!fileInfo.isFile() || fileInfo.size > 10 * 1024 * 1024) {
-    throw new Error("Receipt must be a file smaller than 10 MB");
-  }
-
   const extension = extname(fileName).toLowerCase();
-  const mime =
+  const mimeType =
     extension === ".png"
       ? "image/png"
       : extension === ".jpg" || extension === ".jpeg"
         ? "image/jpeg"
         : null;
 
-  if (!mime) {
+  if (!mimeType) {
     throw new Error("Unsupported receipt file type");
   }
 
-  const requestData = await rubikaRequest("requestSendFile", {
-    file_name: fileName,
-    size: fileInfo.size,
-    mime,
-  });
+  const fileId = await uploadReceipt(filePath, fileName, mimeType);
 
-  const uploadUrl = requestData.upload_url;
-  const initialFileId = requestData.file_id;
-
-  if (!uploadUrl) {
-    throw new Error("Rubika did not return an upload URL");
-  }
-
-  const buffer = await readFile(filePath);
-  const form = new FormData();
-  form.append("file", new Blob([buffer], { type: mime }), fileName);
-
-  const uploadResponse = await fetch(uploadUrl, {
-    method: "POST",
-    body: form,
-    signal: AbortSignal.timeout(30000),
-  });
-
-  const uploadResult = await uploadResponse.json().catch(() => null);
-
-  if (!uploadResponse.ok) {
-    throw new Error(`Rubika file upload failed: HTTP ${uploadResponse.status}`);
-  }
-
-  const fileId =
-    uploadResult?.data?.file_id ||
-    uploadResult?.file_id ||
-    initialFileId;
-
-  if (!fileId) {
-    throw new Error("Rubika file upload did not return a file ID");
-  }
-
+  // Step 3: send the uploaded file_id to the admin chat.
   await rubikaRequest("sendFile", {
     chat_id: adminChatId,
     file_id: fileId,
@@ -225,7 +225,7 @@ export async function sendAdminOrderNotification(order) {
         text: [
           "⚠️ ارسال تصویر رسید به روبیکا ناموفق بود.",
           `سفارش: ${order.id}`,
-          "فایل در پوشه uploads/receipts در Backend ذخیره شده است.",
+          "فایل در پوشه uploads/receipts در Backend باقی مانده است.",
           `جزئیات: ${error.message}`,
         ].join("\n"),
       });
